@@ -143,6 +143,22 @@ export class BreachArenaScript extends xb.Script {
   private alternateHand: 'left' | 'right' = 'right';
   private activeDesktopChargeHand: 'left' | 'right' | null = null;
   private activeXrChargeHands = new Set<'left' | 'right'>();
+  private mobileShieldHeld = false;
+  private mobileTouchPointerId: number | null = null;
+  private mobileTouchLastX = 0;
+  private mobileTouchLastY = 0;
+  private mobileLookYaw = 0;
+  private mobileLookPitch = 0;
+  private gyroEnabled = false;
+  private gyroQuaternion = new THREE.Quaternion();
+  private readonly gyroEuler = new THREE.Euler();
+  private readonly gyroOffset = new THREE.Quaternion();
+  private readonly gyroScreenRotation = new THREE.Quaternion();
+  private readonly gyroScreenAxis = new THREE.Vector3(0, 0, 1);
+  private readonly gyroDeviceAxis = new THREE.Vector3(1, 0, 0);
+  private readonly isMobileDevice =
+    window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints ?? 0) > 0;
 
   // Left Wrist Tactical Console + 3D 360 Radar + Hexagonal Energy Shield
   private wristGroup = new THREE.Group();
@@ -162,7 +178,6 @@ export class BreachArenaScript extends xb.Script {
   private vrArena!: VRCyberArenaRig;
   private isVRMode = false;
   private xrHeightCalibrated = false;
-  private xrAutoLaunchAttempted = false;
 
   // Desktop simulator dodge & aim tracking
   private heldKeys = new Set<string>();
@@ -313,18 +328,30 @@ export class BreachArenaScript extends xb.Script {
     // Minimal Game Shell Overlay (Title + Reticle + Dodge Popup + Peripheral Arrows + Modals)
     this.shell = new GameShell({
       onStart: () => this.handleUserStartClick(),
+      onEnterXR: () => this.handleEnterXRClick(),
+      onToggleGyro: () => this.toggleGyroscope(),
+      onShieldChange: (held) => {
+        this.mobileShieldHeld = held;
+      },
+      onEmp: () => this.triggerEmpFromCamera(),
       onPauseToggle: () => this.togglePause(),
       onRestart: () => this.restartGame(),
       onToTitle: () => this.returnToTitle(),
       onToggleMute: () => this.toggleMute(),
       onToggleEnvironmentMode: () => this.toggleEnvironmentMode(),
     });
+    this.shell.setXRSupported(
+      xb.core.webXRSessionManager?.isXRSupported() === true
+    );
     this.applyEnvironmentMode();
 
     // Window listeners
     window.addEventListener('keydown', this.handleWindowKeyDown);
     window.addEventListener('keyup', this.handleWindowKeyUp);
     window.addEventListener('pointermove', this.handleWindowPointerMove);
+    window.addEventListener('pointerdown', this.handleTouchPointerDown);
+    window.addEventListener('pointerup', this.handleTouchPointerUp);
+    window.addEventListener('pointercancel', this.handleTouchPointerUp);
     window.addEventListener('contextmenu', this.handleContextMenu);
     window.addEventListener('mousedown', this.handleWindowMouseDown);
     window.addEventListener('mouseup', this.handleWindowMouseUp);
@@ -533,6 +560,7 @@ export class BreachArenaScript extends xb.Script {
   }
 
   onXRSessionStarted(): void {
+    this.shell?.setXRSessionActive(true);
     this.roomPortalsAnchored = false;
     this.xrHeightCalibrated = false;
     this.portalScanTimer = 0.15;
@@ -548,21 +576,144 @@ export class BreachArenaScript extends xb.Script {
     }
   }
 
+  onXRSessionEnded(): void {
+    this.shell?.setXRSessionActive(false);
+  }
+
+  private handleEnterXRClick(): void {
+    const manager = xb.core.webXRSessionManager;
+    if (!manager || manager.isXRSupported() !== true) {
+      this.shell.setXRSupported(false);
+      return;
+    }
+
+    if (manager.currentSession) {
+      void manager.endSession().catch((error: unknown) => {
+        console.error('Could not end the WebXR session.', error);
+      });
+      return;
+    }
+
+    try {
+      manager.startSession();
+    } catch (error) {
+      console.error('Could not start the WebXR session.', error);
+    }
+  }
+
   private handleUserStartClick(): void {
-    if (
-      !xb.core.renderer.xr.isPresenting &&
-      !xb.core.simulatorRunning &&
-      !this.xrAutoLaunchAttempted &&
-      xb.core.webXRSessionManager?.isXRSupported() === true
-    ) {
-      this.xrAutoLaunchAttempted = true;
+    this.startGame();
+    if (this.isMobileDevice && !this.gyroEnabled) {
+      void this.enableGyroscope();
+    }
+  }
+
+  private async enableGyroscope(): Promise<void> {
+    if (typeof DeviceOrientationEvent === 'undefined') {
+      this.gyroEnabled = false;
+      this.shell.setGyroEnabled(false);
+      return;
+    }
+
+    const orientationApi = DeviceOrientationEvent as typeof DeviceOrientationEvent & {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    if (orientationApi.requestPermission) {
+      let permission: 'granted' | 'denied';
       try {
-        xb.core.webXRSessionManager.startSession();
-      } catch {
-        // Fallback smoothly to desktop arena when XR cannot open
+        permission = await orientationApi.requestPermission();
+      } catch (error) {
+        console.warn('Device orientation permission could not be requested.', error);
+        this.gyroEnabled = false;
+        this.shell.setGyroEnabled(false);
+        return;
+      }
+      if (permission !== 'granted') {
+        this.gyroEnabled = false;
+        this.shell.setGyroEnabled(false);
+        return;
       }
     }
-    this.startGame();
+
+    window.removeEventListener('deviceorientation', this.handleDeviceOrientation);
+    window.addEventListener('deviceorientation', this.handleDeviceOrientation);
+    this.gyroEnabled = true;
+    this.shell.setGyroEnabled(true);
+  }
+
+  private toggleGyroscope(): void {
+    if (this.gyroEnabled) {
+      window.removeEventListener('deviceorientation', this.handleDeviceOrientation);
+      this.gyroEnabled = false;
+      this.shell.setGyroEnabled(false);
+      return;
+    }
+    void this.enableGyroscope();
+  }
+
+  private handleDeviceOrientation = (event: DeviceOrientationEvent): void => {
+    if (event.alpha === null || event.beta === null || event.gamma === null) {
+      return;
+    }
+    this.gyroEuler.set(
+      THREE.MathUtils.degToRad(event.beta),
+      THREE.MathUtils.degToRad(event.alpha),
+      -THREE.MathUtils.degToRad(event.gamma),
+      'YXZ'
+    );
+    this.gyroQuaternion.setFromEuler(this.gyroEuler);
+    this.gyroQuaternion.multiply(
+      new THREE.Quaternion().setFromAxisAngle(this.gyroDeviceAxis, -Math.PI / 2)
+    );
+    const screenAngle = window.screen.orientation?.angle ?? 0;
+    this.gyroScreenRotation.setFromAxisAngle(
+      this.gyroScreenAxis,
+      -THREE.MathUtils.degToRad(screenAngle)
+    );
+    this.gyroQuaternion.multiply(this.gyroScreenRotation);
+  };
+
+  private handleTouchPointerDown = (event: PointerEvent): void => {
+    if (
+      event.pointerType !== 'touch' ||
+      this.engine.phase !== 'playing' ||
+      event.target !== xb.core.renderer?.domElement ||
+      this.mobileTouchPointerId !== null
+    ) {
+      return;
+    }
+    this.mobileTouchPointerId = event.pointerId;
+    this.mobileTouchLastX = event.clientX;
+    this.mobileTouchLastY = event.clientY;
+    xb.core.renderer?.domElement.setPointerCapture(event.pointerId);
+    this.pointerNdc.set(0, 0);
+    const hand = this.alternateHand;
+    this.alternateHand = hand === 'right' ? 'left' : 'right';
+    this.activeDesktopChargeHand = hand;
+    if (this.engine.startCharge(hand)) {
+      this.sound.startChargeHum();
+    }
+    event.preventDefault();
+  };
+
+  private handleTouchPointerUp = (event: PointerEvent): void => {
+    if (event.pointerId !== this.mobileTouchPointerId) return;
+    this.mobileTouchPointerId = null;
+    const hand = this.activeDesktopChargeHand;
+    this.activeDesktopChargeHand = null;
+    this.sound.stopChargeHum();
+    if (hand && this.engine.phase === 'playing') {
+      this.releaseDesktopPointerShot(hand);
+    }
+  };
+
+  private triggerEmpFromCamera(): void {
+    if (this.engine.phase !== 'playing') return;
+    const cam = this.getActiveCamera();
+    cam.getWorldPosition(_vec3A);
+    cam.getWorldDirection(_vec3B);
+    _vec3A.addScaledVector(_vec3B, 0.55);
+    this.triggerEmpBlast({x: _vec3A.x, y: _vec3A.y, z: _vec3A.z});
   }
 
   startGame(): void {
@@ -570,6 +721,7 @@ export class BreachArenaScript extends xb.Script {
     this.heldKeys.clear();
     this.rightMouseHeld = false;
     this.leftSqueezeHeld = false;
+    this.mobileShieldHeld = false;
     this.handPinchHeld = {left: false, right: false};
     this.twoHandShockwave.reset();
     this.activeDesktopChargeHand = null;
@@ -660,6 +812,8 @@ export class BreachArenaScript extends xb.Script {
     this.rightMouseHeld = false;
     this.leftSqueezeHeld = false;
     this.activeDesktopChargeHand = null;
+    this.mobileTouchPointerId = null;
+    this.mobileShieldHeld = false;
     this.sound.stopChargeHum();
   };
 
@@ -676,6 +830,23 @@ export class BreachArenaScript extends xb.Script {
   };
 
   private handleWindowPointerMove = (e: PointerEvent): void => {
+    if (
+      e.pointerType === 'touch' &&
+      e.pointerId === this.mobileTouchPointerId
+    ) {
+      const dx = e.clientX - this.mobileTouchLastX;
+      const dy = e.clientY - this.mobileTouchLastY;
+      this.mobileTouchLastX = e.clientX;
+      this.mobileTouchLastY = e.clientY;
+      this.mobileLookYaw -= dx * 0.0045;
+      this.mobileLookPitch = THREE.MathUtils.clamp(
+        this.mobileLookPitch - dy * 0.0045,
+        -Math.PI / 2,
+        Math.PI / 2
+      );
+      this.pointerNdc.set(0, 0);
+      return;
+    }
     const w = window.innerWidth || 1;
     const h = window.innerHeight || 1;
     this.pointerNdc.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
@@ -1005,6 +1176,22 @@ export class BreachArenaScript extends xb.Script {
     }
 
     const cam = this.getActiveCamera();
+    if (
+      this.isMobileDevice &&
+      this.engine.phase === 'playing' &&
+      !xb.core.renderer.xr.isPresenting
+    ) {
+      this.gyroOffset.setFromEuler(
+        new THREE.Euler(this.mobileLookPitch, this.mobileLookYaw, 0, 'YXZ')
+      );
+      if (this.gyroEnabled) {
+        cam.quaternion.copy(this.gyroQuaternion).multiply(this.gyroOffset);
+      } else {
+        cam.quaternion.setFromEuler(
+          new THREE.Euler(this.mobileLookPitch, this.mobileLookYaw, 0, 'YXZ')
+        );
+      }
+    }
     if (!this.basePosCaptured && cam.position.lengthSq() > 0.01) {
       this.baseCameraPos.copy(cam.position);
       this.basePosCaptured = true;
@@ -1163,6 +1350,7 @@ export class BreachArenaScript extends xb.Script {
       this.engine.phase === 'playing' &&
       (this.heldKeys.has('KeyQ') ||
         this.rightMouseHeld ||
+        this.mobileShieldHeld ||
         xrWristRaised ||
         leftPalmShield);
     if (shieldRaised && !this.prevShieldRaised) {
@@ -2128,6 +2316,13 @@ export class BreachArenaScript extends xb.Script {
     window.removeEventListener('keydown', this.handleWindowKeyDown);
     window.removeEventListener('keyup', this.handleWindowKeyUp);
     window.removeEventListener('pointermove', this.handleWindowPointerMove);
+    window.removeEventListener('pointerdown', this.handleTouchPointerDown);
+    window.removeEventListener('pointerup', this.handleTouchPointerUp);
+    window.removeEventListener('pointercancel', this.handleTouchPointerUp);
+    window.removeEventListener(
+      'deviceorientation',
+      this.handleDeviceOrientation
+    );
     window.removeEventListener('contextmenu', this.handleContextMenu);
     window.removeEventListener('mousedown', this.handleWindowMouseDown);
     window.removeEventListener('mouseup', this.handleWindowMouseUp);

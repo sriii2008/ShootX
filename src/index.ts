@@ -23,11 +23,14 @@ document.addEventListener('DOMContentLoaded', () => {
     new URLSearchParams(window.location.search).get('autostart') === '1';
 
   const options = new xb.Options();
+  const isTouchDevice =
+    window.matchMedia('(pointer: coarse)').matches ||
+    (navigator.maxTouchPoints ?? 0) > 0;
   options.setAppTitle('SHOOTX');
   options.setAppDescription(
     '360° room-sensed XR spatial shooter with 25-joint holographic gauntlets, 3D threat radar, palm-shield deflection, and Rapier 3D physics debris.'
   );
-  options.referenceSpaceType = 'local-floor';
+  options.referenceSpaceType = 'local';
   options.enableHands();
   options.hands.visualization = false;
   options.controllers.visualization = false;
@@ -38,7 +41,37 @@ document.addEventListener('DOMContentLoaded', () => {
   options.world.enablePlaneDetection();
   options.physics.RAPIER = RAPIER;
   options.antialias = !isSoftwareGl;
+  options.enableSimulator = !isTouchDevice;
+  options.xrButton.enabled = false;
 
   xb.add(new BreachArenaScript({isSoftwareGl, autoStart}));
-  void xb.init(options);
+  void initializeXRMode(options);
 });
+
+async function initializeXRMode(options: xb.Options): Promise<void> {
+  if ('xr' in navigator) {
+    try {
+      if (await navigator.xr!.isSessionSupported('immersive-ar')) {
+        options.xrSessionMode = 'immersive-ar';
+      } else {
+        try {
+          if (await navigator.xr!.isSessionSupported('immersive-vr')) {
+            options.xrSessionMode = 'immersive-vr';
+          }
+        } catch (error) {
+          console.warn('Could not detect immersive VR support.', error);
+        }
+      }
+    } catch (error) {
+      console.warn('Could not detect immersive AR support.', error);
+      try {
+        if (await navigator.xr!.isSessionSupported('immersive-vr')) {
+          options.xrSessionMode = 'immersive-vr';
+        }
+      } catch (vrError) {
+        console.warn('Could not detect immersive VR support.', vrError);
+      }
+    }
+  }
+  await xb.init(options);
+}

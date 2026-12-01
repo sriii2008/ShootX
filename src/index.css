@@ -100,6 +100,10 @@ button {
   cursor: default;
 }
 
+canvas {
+  touch-action: none;
+}
+
 /* Game Shell Overlay */
 .bp-shell {
   position: fixed;
@@ -107,6 +111,28 @@ button {
   z-index: 20;
   pointer-events: none;
   font-family: var(--bp-font-body);
+}
+
+.bp-enter-xr {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 31;
+  min-height: 42px;
+  padding: 9px 16px;
+  background: rgba(11, 18, 32, 0.94);
+  color: var(--bp-cyan);
+  border: 1px solid var(--bp-border-strong);
+  border-radius: 6px;
+  font-family: var(--bp-font-display);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.bp-enter-xr:disabled {
+  color: var(--bp-muted);
+  opacity: 0.75;
 }
 
 .bp-tabular {
@@ -429,6 +455,10 @@ body[data-state='paused'] .bp-hud {
   filter: drop-shadow(0 0 12px rgba(255, 71, 87, 0.95));
 }
 
+.bp-mobile-controls {
+  display: none;
+}
+
 /* Modal for Pause / Victory / Game Over */
 .bp-modal-backdrop {
   position: fixed;
@@ -517,11 +547,124 @@ body[data-state='gameover'] xrblocks-simulator-instructions {
 }
 
 @media (max-width: 720px) {
+  .bp-title-screen {
+    padding: 18px;
+    background: linear-gradient(
+      90deg,
+      rgba(6, 9, 17, 0.96) 0%,
+      rgba(6, 9, 17, 0.84) 70%,
+      rgba(6, 9, 17, 0.55) 100%
+    );
+  }
+
+  .bp-title-content {
+    gap: 12px;
+  }
+
+  .bp-title-lockup svg {
+    width: min(280px, 78vw);
+    height: auto;
+  }
+
+  .bp-hook {
+    font-size: 0.86rem;
+  }
+
   .bp-feature-list {
     grid-template-columns: 1fr;
+    gap: 7px;
+  }
+
+  .bp-feature-item {
+    padding: 7px 9px;
+  }
+
+  .bp-feature-desc {
+    font-size: 0.72rem;
+  }
+
+  .bp-control-hint {
+    display: none;
+  }
+
+  .bp-record-strip {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 0.7rem;
+  }
+
+  .bp-title-actions {
+    gap: 8px;
+  }
+
+  .bp-title-actions .bp-btn-primary,
+  .bp-title-actions .bp-btn-secondary {
+    padding: 11px 14px;
+    font-size: 0.85rem;
   }
 
   .bp-modal-stats {
     grid-template-columns: repeat(2, 1fr);
+  }
+
+  .bp-enter-xr {
+    right: 12px;
+    bottom: calc(max(18px, env(safe-area-inset-bottom)) + 58px);
+    padding: 8px 11px;
+    font-size: 0.72rem;
+  }
+
+  .bp-mobile-controls {
+    position: fixed;
+    inset: 0;
+    display: block;
+    pointer-events: none;
+  }
+
+  .bp-mobile-controls button {
+    position: fixed;
+    min-width: 68px;
+    min-height: 48px;
+    border: 1px solid var(--bp-border-strong);
+    border-radius: 8px;
+    background: rgba(9, 13, 22, 0.78);
+    color: var(--bp-text);
+    font-family: var(--bp-font-display);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    touch-action: none;
+    pointer-events: auto;
+  }
+
+  .bp-mobile-gyro {
+    top: 14px;
+    left: 14px;
+    min-width: 108px !important;
+    min-height: 36px !important;
+    color: var(--bp-cyan) !important;
+  }
+
+  .bp-mobile-shield {
+    bottom: max(18px, env(safe-area-inset-bottom));
+    left: 16px;
+    border-color: rgba(94, 214, 255, 0.65) !important;
+  }
+
+  .bp-mobile-emp {
+    bottom: max(18px, env(safe-area-inset-bottom));
+    right: 16px;
+    border-color: rgba(255, 184, 56, 0.75) !important;
+    color: var(--bp-amber) !important;
+  }
+
+  #XRButtonWrapper {
+    right: 12px;
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+
+  #XRButtonWrapper .XRButton {
+    font-size: 0.72rem;
+    padding: 8px 11px;
   }
 }

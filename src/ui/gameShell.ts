@@ -7,6 +7,10 @@ import {
 
 export interface GameShellCallbacks {
   onStart: () => void;
+  onEnterXR: () => void;
+  onToggleGyro: () => void;
+  onShieldChange: (held: boolean) => void;
+  onEmp: () => void;
   onPauseToggle: () => void;
   onRestart: () => void;
   onToTitle: () => void;
@@ -68,6 +72,8 @@ export class GameShell {
   private damageVignetteEl!: HTMLElement;
   private threatArrowEls: HTMLElement[] = [];
   private muteBtn!: HTMLButtonElement;
+  private gyroBtn!: HTMLButtonElement;
+  private enterXrBtn!: HTMLButtonElement;
 
   // Modal refs
   private modalCard!: HTMLElement;
@@ -223,12 +229,62 @@ export class GameShell {
       this.threatArrowEls.push(arrowEl);
     }
 
+    const mobileControls = document.createElement('div');
+    mobileControls.className = 'bp-mobile-controls';
+    this.gyroBtn = document.createElement('button');
+    this.gyroBtn.type = 'button';
+    this.gyroBtn.className = 'bp-mobile-gyro';
+    this.gyroBtn.textContent = 'GYRO: ON';
+    this.gyroBtn.setAttribute('aria-label', 'Toggle gyroscope look');
+    this.gyroBtn.addEventListener('click', () => {
+      this.callbacks.onToggleGyro();
+    });
+
+    const shieldBtn = document.createElement('button');
+    shieldBtn.type = 'button';
+    shieldBtn.className = 'bp-mobile-action bp-mobile-shield';
+    shieldBtn.textContent = 'SHIELD';
+    shieldBtn.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      shieldBtn.setPointerCapture(event.pointerId);
+      this.callbacks.onShieldChange(true);
+    });
+    const releaseShield = (event: PointerEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.callbacks.onShieldChange(false);
+    };
+    shieldBtn.addEventListener('pointerup', releaseShield);
+    shieldBtn.addEventListener('pointercancel', releaseShield);
+    shieldBtn.addEventListener('lostpointercapture', releaseShield);
+
+    const empBtn = document.createElement('button');
+    empBtn.type = 'button';
+    empBtn.className = 'bp-mobile-action bp-mobile-emp';
+    empBtn.textContent = 'EMP';
+    empBtn.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.callbacks.onEmp();
+    });
+    mobileControls.append(this.gyroBtn, shieldBtn, empBtn);
+
+    this.enterXrBtn = document.createElement('button');
+    this.enterXrBtn.type = 'button';
+    this.enterXrBtn.className = 'bp-enter-xr';
+    this.enterXrBtn.textContent = 'ENTER XR';
+    this.enterXrBtn.addEventListener('click', () => {
+      this.callbacks.onEnterXR();
+    });
+
     hud.append(
       this.damageVignetteEl,
       threatContainer,
       cornerTools,
       reticle,
-      this.eventFeedEl
+      this.eventFeedEl,
+      mobileControls
     );
 
     // 3. Pause / Victory / Game Over Modal
@@ -307,7 +363,7 @@ export class GameShell {
     );
     modalBackdrop.appendChild(this.modalCard);
 
-    this.root.append(titleScreen, hud, modalBackdrop);
+    this.root.append(titleScreen, hud, modalBackdrop, this.enterXrBtn);
   }
 
   setEnvironmentModeLabel(isVR: boolean): void {
@@ -322,6 +378,24 @@ export class GameShell {
       'aria-label',
       muted ? 'Unmute audio (M)' : 'Mute audio (M)'
     );
+  }
+
+  setGyroEnabled(enabled: boolean): void {
+    this.gyroBtn.textContent = enabled ? 'GYRO: ON' : 'TOUCH LOOK';
+    this.gyroBtn.setAttribute(
+      'aria-label',
+      enabled ? 'Disable gyroscope look' : 'Enable gyroscope look'
+    );
+    this.gyroBtn.dataset.enabled = String(enabled);
+  }
+
+  setXRSupported(supported: boolean): void {
+    this.enterXrBtn.disabled = !supported;
+    this.enterXrBtn.textContent = supported ? 'ENTER XR' : 'XR NOT SUPPORTED';
+  }
+
+  setXRSessionActive(active: boolean): void {
+    this.enterXrBtn.textContent = active ? 'EXIT XR' : 'ENTER XR';
   }
 
   triggerDamageFlash(): void {
