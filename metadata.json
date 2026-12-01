@@ -1,0 +1,6 @@
+{
+  "name": "SHOOTX — XR Spatial Shooter",
+  "description": "Room-sensed XR spatial shooter with dual modular blasters, charged armor-shattering plasma blasts, physical wrist-shield deflection, near-miss dodging, and Rapier 3D physics debris.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
